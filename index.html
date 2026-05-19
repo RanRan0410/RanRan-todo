@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>咖波待辦清單</title>
+    
+    <!-- 讓網頁可以像 iOS App 一樣加到主畫面 -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="咖波待辦">
+    <!-- 這裡放您的咖波圖片連結，加到主畫面時會變成 App 圖示 -->
+    <link rel="apple-touch-icon" href="https://i.imgur.com/your_capoo_image_id.png"> 
+    
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 引入 React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- 引入 Babel (讓瀏覽器看的懂 JSX) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- 引入 Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* 隱藏捲軸但保留滾動功能 */
+        ::-webkit-scrollbar {
+            width: 0px;
+            background: transparent;
+        }
+        body {
+            background-color: #f8fafc; /* slate-50 */
+            -webkit-tap-highlight-color: transparent; /* 移除 iOS 點擊閃爍 */
+        }
+        /* 自訂動畫 */
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+        .slide-up {
+            animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect } = React;
+
+        // 模擬 Lucide Icons 組件
+        const Icon = ({ name, size = 24, className = '' }) => {
+            return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
+        };
+
+        function App() {
+            // 初始化時從 localStorage 讀取資料
+            const [tasks, setTasks] = useState(() => {
+                const saved = localStorage.getItem('capoo-tasks');
+                if (saved) {
+                    return JSON.parse(saved);
+                }
+                return [
+                    { id: '1', title: '餵咖波吃肉肉', notes: '記得買他最喜歡的那家烤肉', dueDate: '2026-05-20', priority: 'high', completed: false },
+                    { id: '2', title: '繳交手機費', notes: '', dueDate: '', priority: 'medium', completed: false },
+                    { id: '3', title: '買新的貓砂盆', notes: '要買大一點的', dueDate: '', priority: 'low', completed: true }
+                ];
+            });
+
+            // 當 tasks 改變時，存入 localStorage
+            useEffect(() => {
+                localStorage.setItem('capoo-tasks', JSON.stringify(tasks));
+                // 重新渲染圖標
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            }, [tasks]);
+
+            // UI 狀態
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [editingTask, setEditingTask] = useState(null);
+
+            // 確保每次開啟 Modal 或列表更新時圖標能渲染
+            useEffect(() => {
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            }, [isModalOpen]);
+
+            // 排序邏輯
+            const sortedTasks = useMemo(() => {
+                return [...tasks].sort((a, b) => {
+                    if (a.completed !== b.completed) return a.completed ? 1 : -1;
+                    if (!a.completed && !b.completed) {
+                        const priorityWeight = { high: 3, medium: 2, low: 1 };
+                        return priorityWeight[b.priority] - priorityWeight[a.priority];
+                    }
+                    return 0;
+                });
+            }, [tasks]);
+
+            const completedCount = tasks.filter(t => t.completed).length;
+            const progress = tasks.length === 0 ? 0 : Math.round((completedCount / tasks.length) * 100);
+
+            const toggleComplete = (id) => {
+                setTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
+            };
+
+            const openModal = (task = null) => {
+                if (task) {
+                    setEditingTask(task);
+                } else {
+                    setEditingTask({ id: Date.now().toString(), title: '', notes: '', dueDate: '', priority: 'medium', completed: false });
+                }
+                setIsModalOpen(true);
+            };
+
+            const saveTask = () => {
+                if (!editingTask.title.trim()) return;
+                if (tasks.some(t => t.id === editingTask.id)) {
+                    setTasks(tasks.map(t => t.id === editingTask.id ? editingTask : t));
+                } else {
+                    setTasks([...tasks, editingTask]);
+                }
+                setIsModalOpen(false);
+            };
+
+            const deleteTask = (id) => {
+                setTasks(tasks.filter(t => t.id !== id));
+                setIsModalOpen(false);
+            };
+
+            const PriorityBadge = ({ priority }) => {
+                const colors = { high: 'bg-red-100 text-red-600', medium: 'bg-orange-100 text-orange-600', low: 'bg-blue-100 text-blue-600' };
+                const labels = { high: '高', medium: '中', low: '低' };
+                return <span className={`text-xs px-2 py-1 rounded-full font-medium ${colors[priority]}`}>{labels[priority]}</span>;
+            };
+
+            return (
+                <div className="max-w-md mx-auto h-screen flex flex-col bg-slate-50 relative overflow-hidden font-sans">
+                    <div className="bg-sky-400 text-white px-6 pt-12 pb-6 rounded-b-3xl shadow-sm z-10">
+                        <h1 className="text-3xl font-bold tracking-wider mb-2">我的待辦事項</h1>
+                        <p className="text-sky-100 mb-4 opacity-90">今天也要像咖波一樣活力滿滿！</p>
+                        <div className="bg-sky-500/50 rounded-full h-3 w-full overflow-hidden backdrop-blur-sm">
+                            <div className="bg-white h-full rounded-full transition-all duration-500 ease-out" style={{ width: `${progress}%` }} />
+                        </div>
+                        <div className="flex justify-between text-xs mt-2 text-sky-100 font-medium">
+                            <span>進度 {progress}%</span>
+                            <span>{completedCount} / {tasks.length} 完成</span>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto px-4 py-4 pb-24">
+                        {tasks.length === 0 ? (
+                            <div className="h-full flex flex-col items-center justify-center text-slate-400">
+                                <Icon name="check-circle-2" size={48} className="mb-4 opacity-20" />
+                                <p>目前沒有待辦事項喔！</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {sortedTasks.map(task => (
+                                    <div key={task.id} className={`bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center gap-3 transition-all duration-300 ${task.completed ? 'opacity-60 bg-slate-50' : ''}`}>
+                                        <button onClick={() => toggleComplete(task.id)} className={`flex-shrink-0 transition-colors ${task.completed ? 'text-sky-400' : 'text-slate-300 hover:text-sky-400'}`}>
+                                            {task.completed ? <Icon name="check-circle-2" size={26} /> : <Icon name="circle" size={26} />}
+                                        </button>
+                                        <div className="flex-1 cursor-pointer" onClick={() => openModal(task)}>
+                                            <div className={`text-lg font-medium text-slate-800 transition-all ${task.completed ? 'line-through text-slate-500' : ''}`}>
+                                                {task.title}
+                                            </div>
+                                            {(!task.completed && (task.dueDate || task.notes)) && (
+                                                <div className="flex items-center gap-3 mt-1.5 text-xs text-slate-500">
+                                                    {task.dueDate && <span className="flex items-center gap-1"><Icon name="calendar" size={12} /> {task.dueDate}</span>}
+                                                    {task.notes && <span className="flex items-center gap-1"><Icon name="align-left" size={12} /> 有備註</span>}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-col items-end gap-2 flex-shrink-0" onClick={() => openModal(task)}>
+                                            {!task.completed && <PriorityBadge priority={task.priority} />}
+                                            <Icon name="chevron-right" size={18} className="text-slate-300" />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <button onClick={() => openModal()} className="absolute bottom-8 right-6 bg-sky-400 text-white p-4 rounded-full shadow-lg shadow-sky-400/40 hover:bg-sky-500 active:scale-95 transition-all z-20">
+                        <Icon name="plus" size={28} />
+                    </button>
+
+                    {isModalOpen && (
+                        <div className="absolute inset-0 z-50 flex flex-col justify-end">
+                            <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity" onClick={() => setIsModalOpen(false)} />
+                            <div className="bg-white w-full rounded-t-3xl p-6 relative flex flex-col max-h-[85vh] slide-up">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h2 className="text-xl font-bold text-slate-800">{editingTask?.title ? '編輯任務' : '新增任務'}</h2>
+                                    <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 bg-slate-100 p-2 rounded-full">
+                                        <Icon name="x" size={20} />
+                                    </button>
+                                </div>
+                                <div className="flex-1 overflow-y-auto space-y-5 pb-4">
+                                    <div>
+                                        <input type="text" placeholder="準備做什麼呢？" value={editingTask?.title || ''} onChange={(e) => setEditingTask({...editingTask, title: e.target.value})} className="w-full text-xl p-0 border-0 border-b-2 border-transparent focus:border-sky-400 focus:outline-none bg-transparent placeholder-slate-300 transition-colors" autoFocus />
+                                    </div>
+                                    <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                        <div className="flex items-center gap-2 text-slate-600 mb-2 font-medium"><Icon name="align-left" size={18} /> 備註說明</div>
+                                        <textarea placeholder="輸入詳細內容..." value={editingTask?.notes || ''} onChange={(e) => setEditingTask({...editingTask, notes: e.target.value})} className="w-full bg-transparent border-0 p-0 focus:outline-none text-slate-700 resize-none h-24 placeholder-slate-400" />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                            <div className="flex items-center gap-2 text-slate-600 mb-2 font-medium"><Icon name="calendar" size={18} /> 到期日</div>
+                                            <input type="date" value={editingTask?.dueDate || ''} onChange={(e) => setEditingTask({...editingTask, dueDate: e.target.value})} className="w-full bg-transparent border-0 p-0 focus:outline-none text-slate-700 text-sm" />
+                                        </div>
+                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                            <div className="flex items-center gap-2 text-slate-600 mb-2 font-medium"><Icon name="alert-circle" size={18} /> 優先級</div>
+                                            <select value={editingTask?.priority || 'medium'} onChange={(e) => setEditingTask({...editingTask, priority: e.target.value})} className="w-full bg-transparent border-0 p-0 focus:outline-none text-slate-700 text-sm">
+                                                <option value="high">高 (優先處理)</option>
+                                                <option value="medium">中 (一般)</option>
+                                                <option value="low">低 (有空再做)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="pt-4 mt-2 border-t border-slate-100 flex gap-3">
+                                    {tasks.some(t => t.id === editingTask?.id) && (
+                                        <button onClick={() => deleteTask(editingTask.id)} className="p-4 text-red-500 bg-red-50 rounded-2xl hover:bg-red-100 transition-colors flex items-center justify-center">
+                                            <Icon name="trash-2" size={24} />
+                                        </button>
+                                    )}
+                                    <button onClick={saveTask} disabled={!editingTask?.title?.trim()} className="flex-1 bg-sky-400 text-white font-bold text-lg p-4 rounded-2xl hover:bg-sky-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-sm shadow-sky-400/20">
+                                        <Icon name="check" size={24} /> 儲存任務
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
